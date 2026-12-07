@@ -121,12 +121,12 @@ export default function DiscussPage() {
         },
         body: JSON.stringify({ capture_id: capture.id, question: text }),
       })
-      const data = await response.json() as { follow_up?: CaptureFollowUp; used_count?: number; error?: string }
+      const data = await response.json() as { follow_up?: CaptureFollowUp; error?: string }
       if (!response.ok) throw new Error(data.error ?? 'This question could not be answered')
       const savedFollowUp = data.follow_up
       if (!savedFollowUp) throw new Error('The server returned an invalid answer')
       setFollowUps((current) => [...current, savedFollowUp])
-      if (typeof data.used_count === 'number') setUsedCount(data.used_count)
+      setUsedCount((count) => Math.min(10, count + 1))
       setQuestion('')
     } catch (askError) {
       console.error('Capture discussion request failed:', askError)

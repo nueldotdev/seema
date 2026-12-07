@@ -1,3 +1,5 @@
+import { createTransport } from 'nodemailer'
+
 interface EmailMessage {
   to: string
   subject: string
@@ -21,39 +23,6 @@ function plainTextFromHtml(html: string) {
     .replace(/[ \t]+\n/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim()
-}
-
-function encodeHeader(value: string) {
-  if (/[\r\n]/.test(value)) throw new Error('Email headers cannot contain newlines')
-  if (/^[\x20-\x7e]*$/.test(value)) return value
-  return `=?UTF-8?B?${Buffer.from(value, 'utf8').toString('base64')}?=`
-}
-
-function mimeMessage({ to, subject, html }: EmailMessage) {
-  if (!to.trim() || /[\r\n]/.test(to)) throw new Error('Invalid email recipient')
-  const boundary = `seema-${crypto.randomUUID()}`
-  const text = plainTextFromHtml(html)
-  const encodedText = Buffer.from(text, 'utf8').toString('base64').match(/.{1,76}/g)?.join('\r\n') ?? ''
-  const encodedHtml = Buffer.from(html, 'utf8').toString('base64').match(/.{1,76}/g)?.join('\r\n') ?? ''
-  return [
-    `To: ${to.trim()}`,
-    `Subject: ${encodeHeader(subject)}`,
-    'MIME-Version: 1.0',
-    `Content-Type: multipart/alternative; boundary="${boundary}"`,
-    '',
-    `--${boundary}`,
-    'Content-Type: text/plain; charset=UTF-8',
-    'Content-Transfer-Encoding: base64',
-    '',
-    encodedText,
-    `--${boundary}`,
-    'Content-Type: text/html; charset=UTF-8',
-    'Content-Transfer-Encoding: base64',
-    '',
-    encodedHtml,
-    `--${boundary}--`,
-    '',
-  ].join('\r\n')
 }
 
 export function escapeHtml(value: string) {
@@ -86,31 +55,29 @@ export function digestHtml(items: Array<{ text: string; status: string; result: 
 }
 
 export async function sendEmail(message: EmailMessage) {
-  const clientId = process.env.GOOGLE_CLIENT_ID
-  const clientSecret = process.env.GOOGLE_CLIENT_SECRET
-  const refreshToken = process.env.GOOGLE_REFRESH_TOKEN
-  if (!clientId || !clientSecret || !refreshToken) {
-    throw new Error('GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, and GOOGLE_REFRESH_TOKEN must be configured')
+  const username = process.env.GMAIL_SMTP_USER?.trim()
+  const password = process.env.GMAIL_SMTP_APP_PASSWORD?.replace(/\s/g, '')
+  if (!username || !password) {
+    throw new Error('GMAIL_SMTP_USER and GMAIL_SMTP_APP_PASSWORD must be configured')
   }
-  const tokenResponse = await fetch('https://oauth2.googleapis.com/token', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({
-      client_id: clientId,
-      client_secret: clientSecret,
-      refresh_token: refreshToken,
-      grant_type: 'refresh_token',
-    }),
-  })
-  if (!tokenResponse.ok) throw new Error(`Google OAuth token refresh failed (${tokenResponse.status}): ${await tokenResponse.text()}`)
-  const tokenPayload = await tokenResponse.json() as { access_token?: string }
-  if (!tokenPayload.access_token) throw new Error('Google OAuth returned no access token')
+  if (!message.to.trim() || /[\r\n]/.test(message.to) || /[\r\n]/.test(message.subject)) {
+    throw new Error('Invalid email recipient or subject')
+  }
 
-  const response = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${tokenPayload.access_token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ raw: Buffer.from(mimeMessage(message), 'utf8').toString('base64url') }),
+  const transporter = createTransport({
+    host: 'smtp.gmail.com',
+    port: 465,
+    secure: true,
+    connectionTimeout: 10000,
+    greetingTimeout: 10000,
+    socketTimeout: 20000,
+    auth: { user: username, pass: password },
   })
-  if (!response.ok) throw new Error(`Gmail API send failed (${response.status}): ${await response.text()}`)
-  return response.json()
+  return transporter.sendMail({
+    from: { name: 'Seema', address: username },
+    to: message.to.trim(),
+    subject: message.subject,
+    text: plainTextFromHtml(message.html),
+    html: message.html,
+  })
 }

@@ -3,6 +3,7 @@ import { escapeHtml, sendEmail } from '../../backend/email.js'
 import type { VercelRequest, VercelResponse } from '../../backend/server.js'
 
 export const config = { api: { bodyParser: false } }
+export const maxDuration = 30
 
 const MAX_PAYLOAD_BYTES = 1024 * 1024
 

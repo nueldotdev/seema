@@ -6,7 +6,7 @@ A quiet place for curious minds: save a thought in a few seconds, then get a res
 
 - **Vercel** hosts the Vite PWA and Node.js API functions in `api/`.
 - **Supabase** provides Postgres, Auth, and row-level security. No Supabase Edge Functions are required by the current app.
-- **Tavily Search** supplies research sources, **Gemini** writes explanations, and the **Gmail API** sends digests/reminders.
+- **Tavily Search** supplies research sources, **Gemini** writes explanations, and Gmail SMTP sends authentication emails, digests, and reminders.
 - Signed-out visitors see a public landing page; sign-in and account creation use the same passwordless email link flow.
 
 ## Local development
@@ -42,15 +42,16 @@ Create a Supabase **secret API key** in Project Settings → API Keys. It is a b
 
 ### Authentication email delivery
 
-Supabase Auth continues to create and verify sign-in links. Its Send Email Hook sends authentication emails through the Gmail API used for digests; no SMTP server is required.
+Supabase Auth continues to create and verify sign-in links. Its Send Email Hook sends authentication emails through Gmail SMTP, the same transport used for digests and reminders.
 
-1. Deploy the app and add the existing Gmail OAuth variables (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `GOOGLE_REFRESH_TOKEN`) to Vercel.
-2. In Supabase **Authentication → Hooks**, create a **Send Email** hook and configure its URL as `https://YOUR_APP_URL/api/auth/send-email`.
-3. Copy the generated hook secret (the complete `v1,whsec_...` value) into Vercel as `SEND_EMAIL_HOOK_SECRET`, then redeploy.
-4. Enable the hook in Supabase. Keep the Email provider enabled, and use the hook rather than Supabase’s built-in email sender.
-5. Test a new sign-in and confirm the email arrives from the Gmail account authorized for Seema.
+1. Use a Gmail account with 2-Step Verification enabled and create an App Password in the Google Account security settings. For Google Workspace accounts, the administrator must allow App Passwords.
+2. Set `GMAIL_SMTP_USER` to that account's full email address and `GMAIL_SMTP_APP_PASSWORD` to its App Password in Vercel and local `.env.local`.
+3. In Supabase **Authentication → Hooks**, create a **Send Email** hook and configure its URL as `https://YOUR_APP_URL/api/auth/send-email`.
+4. Copy the generated hook secret (the complete `v1,whsec_...` value) into Vercel as `SEND_EMAIL_HOOK_SECRET`, then redeploy.
+5. Enable the hook in Supabase. Keep the Email provider enabled, and use the hook rather than Supabase’s built-in email sender.
+6. Test a new sign-in and confirm the email arrives from the Gmail account configured for Seema.
 
-The endpoint verifies Supabase’s signed webhook request before sending. Supabase still enforces per-address and IP-based auth protections; this changes the email-delivery limit, not those protections. Gmail also enforces its own account sending limits.
+The endpoint verifies Supabase’s signed webhook request before sending. Supabase still enforces per-address and IP-based auth protections; this changes the email-delivery limit, not those protections. Gmail also enforces its own SMTP sending limits. Remove the old Google OAuth client and refresh-token variables from Vercel; email delivery no longer uses them.
 
 ## Vercel environment variables
 
@@ -65,9 +66,8 @@ Add these in **Vercel → Project → Settings → Environment Variables**. For 
 | `TAVILY_API_KEY` | Tavily web search |
 | `GEMINI_API_KEY` | Gemini text generation |
 | `GEMINI_MODEL` | Model identifier, e.g. `gemini-2.5-flash` |
-| `GOOGLE_CLIENT_ID` | OAuth client for the Gmail account that sends Seema mail |
-| `GOOGLE_CLIENT_SECRET` | Secret for that OAuth client |
-| `GOOGLE_REFRESH_TOKEN` | Offline OAuth token with `gmail.send` scope |
+| `GMAIL_SMTP_USER` | Full Gmail address used for SMTP authentication and the sender |
+| `GMAIL_SMTP_APP_PASSWORD` | Google App Password for SMTP; server-only |
 | `SEND_EMAIL_HOOK_SECRET` | Supabase Send Email Hook signing secret; server-only |
 | `CRON_SECRET` | Random bearer secret protecting the scheduled endpoint |
 | `MARK_READ_SECRET` | Separate random HMAC key for signed read links |
@@ -79,7 +79,7 @@ Generate separate values for `CRON_SECRET` and `MARK_READ_SECRET`:
 node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
 ```
 
-Set `APP_URL` to the Vercel deployment origin and add that origin to Supabase Auth's allowed redirect URLs. Gmail API sends as the Google account that authorized the `gmail.send` scope. OAuth apps left in Testing can have refresh tokens expire after seven days.
+Set `APP_URL` to the Vercel deployment origin and add that origin to Supabase Auth's allowed redirect URLs. Gmail SMTP uses implicit TLS on port 465. The SMTP password should be an App Password, not the account's regular password.
 
 ## Deploy and schedule
 
